@@ -19,10 +19,19 @@
 import UIKit
 
 /// Horizontal scroller hosting a table grid; one per rendered table.
-final class TableOverlayUIView: UIScrollView, UIGestureRecognizerDelegate {
+///
+/// The overlay disables `UIScrollView`'s own pan so that vertical drags are
+/// not consumed by the nested scroller, and scrolls horizontally with a
+/// custom pan instead. Without this, a long table fills the viewport, the
+/// nested scroll view claims every drag, and the document cannot be scrolled.
+final class TableOverlayUIView: UIScrollView {
     var sourceID: Int
     let gridView: TableGridUIView
     var tableLocation: Int { gridView.info.sourceRange.location }
+
+    private let horizontalPanDelegate = TableOverlayPanDelegate()
+    private var horizontalPan: UIPanGestureRecognizer!
+    private var panStartOffset: CGFloat = 0
 
     init(sourceID: Int, info: TableRenderInfo, textView: MarkdownUITextView) {
         self.sourceID = sourceID
@@ -31,21 +40,16 @@ final class TableOverlayUIView: UIScrollView, UIGestureRecognizerDelegate {
         addSubview(gridView)
         contentSize = info.layout.size
         showsVerticalScrollIndicator = false
+        showsHorizontalScrollIndicator = false
         alwaysBounceVertical = false
-        // Let vertical drags fall through to the document scroll.
-        isDirectionalLockEnabled = true
+        isScrollEnabled = false
         backgroundColor = .clear
-        // A horizontal scroller must not swallow vertical pans: the document
-        // text view behind the table is what scrolls a long table vertically.
-        panGestureRecognizer.delegate = self
-    }
 
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === panGestureRecognizer else {
-            return super.gestureRecognizerShouldBegin(gestureRecognizer)
-        }
-        let velocity = panGestureRecognizer.velocity(in: self)
-        return abs(velocity.x) > abs(velocity.y)
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handleHorizontalPan(_:)))
+        pan.delegate = horizontalPanDelegate
+        horizontalPanDelegate.pan = pan
+        addGestureRecognizer(pan)
+        horizontalPan = pan
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -54,6 +58,53 @@ final class TableOverlayUIView: UIScrollView, UIGestureRecognizerDelegate {
         guard gridView.info !== info else { return }
         gridView.update(info: info)
         contentSize = info.layout.size
+    }
+
+    @objc private func handleHorizontalPan(_ pan: UIPanGestureRecognizer) {
+        let minX: CGFloat = 0
+        let maxX = max(0, contentSize.width - bounds.width)
+
+        switch pan.state {
+        case .began:
+            panStartOffset = contentOffset.x
+        case .changed:
+            let dx = pan.translation(in: self).x
+            contentOffset.x = min(max(panStartOffset - dx, minX), maxX)
+        case .ended, .cancelled:
+            let velocity = pan.velocity(in: self).x
+            let projected = contentOffset.x - velocity * 0.2
+            UIView.animate(
+                withDuration: 0.28,
+                delay: 0,
+                options: [.curveEaseOut, .allowUserInteraction]
+            ) {
+                self.contentOffset.x = min(max(projected, minX), maxX)
+            }
+        default:
+            break
+        }
+    }
+}
+
+/// Lets only horizontal pans begin on a table overlay. Vertical pans fail so
+/// the enclosing document text view receives them.
+private final class TableOverlayPanDelegate: NSObject, UIGestureRecognizerDelegate {
+    weak var pan: UIPanGestureRecognizer?
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let pan,
+              gestureRecognizer === pan,
+              let view = pan.view
+        else {
+            return true
+        }
+
+        let velocity = pan.velocity(in: view)
+        let canScroll = (view as? UIScrollView).map {
+            $0.contentSize.width > $0.bounds.width
+        } ?? false
+
+        return canScroll && abs(velocity.x) > abs(velocity.y)
     }
 }
 
