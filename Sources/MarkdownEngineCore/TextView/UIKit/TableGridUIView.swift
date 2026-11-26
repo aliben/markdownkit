@@ -19,7 +19,7 @@
 import UIKit
 
 /// Horizontal scroller hosting a table grid; one per rendered table.
-final class TableOverlayUIView: UIScrollView {
+final class TableOverlayUIView: UIScrollView, UIGestureRecognizerDelegate {
     var sourceID: Int
     let gridView: TableGridUIView
     var tableLocation: Int { gridView.info.sourceRange.location }
@@ -35,6 +35,15 @@ final class TableOverlayUIView: UIScrollView {
         // Let vertical drags fall through to the document scroll.
         isDirectionalLockEnabled = true
         backgroundColor = .clear
+        // A horizontal scroller must not swallow vertical pans: the document
+        // text view behind the table is what scrolls a long table vertically.
+        panGestureRecognizer.delegate = self
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGestureRecognizer else { return true }
+        let velocity = panGestureRecognizer.velocity(in: self)
+        return abs(velocity.x) > abs(velocity.y)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
