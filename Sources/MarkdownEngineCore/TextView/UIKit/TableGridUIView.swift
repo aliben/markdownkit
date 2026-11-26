@@ -99,12 +99,19 @@ private final class TableOverlayPanDelegate: NSObject, UIGestureRecognizerDelega
             return true
         }
 
-        let velocity = pan.velocity(in: view)
         let canScroll = (view as? UIScrollView).map {
             $0.contentSize.width > $0.bounds.width
         } ?? false
+        guard canScroll else { return false }
 
-        return canScroll && abs(velocity.x) > abs(velocity.y)
+        // At `shouldBegin` the pan's initial movement is more reliable than
+        // its velocity, which can still be zero for the first event.
+        let translation = pan.translation(in: view)
+        if abs(translation.x) > abs(translation.y) {
+            return true
+        }
+        let velocity = pan.velocity(in: view)
+        return abs(velocity.x) > abs(velocity.y)
     }
 }
 
