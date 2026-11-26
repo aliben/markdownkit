@@ -40,8 +40,10 @@ final class TableOverlayUIView: UIScrollView, UIGestureRecognizerDelegate {
         panGestureRecognizer.delegate = self
     }
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === panGestureRecognizer else { return true }
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panGestureRecognizer else {
+            return super.gestureRecognizerShouldBegin(gestureRecognizer)
+        }
         let velocity = panGestureRecognizer.velocity(in: self)
         return abs(velocity.x) > abs(velocity.y)
     }
